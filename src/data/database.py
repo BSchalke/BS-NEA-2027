@@ -1,128 +1,136 @@
 import sqlite3
 from pathlib import Path
+from contextlib import contextmanager
 
 #Sets the relative path of the database
 DATA_DIR = Path(__file__).parent
 DB_PATH = DATA_DIR / "gig_organiser.db"
 
 #SQL commands to create database tables if they do not already exist
-CREATE_ARTISTS = '''
-CREATE TABLE IF NOT EXISTS artists (
-    id INTEGER PRIMARY KEY, 
-    name text NOT NULL, 
+SQL_SCHEMA = [
+'''
+CREATE TABLE IF NOT EXISTS Artist (
+    artist_id INTEGER PRIMARY KEY AUTOINCREMENT, 
+    artist_name text NOT NULL, 
     no_members INT NOT NULL
 );
+''',
 '''
-CREATE_USERS = '''
-CREATE TABLE IF NOT EXISTS users (
-    id INTEGER PRIMARY KEY,
-    username text NOT NULL,
+CREATE TABLE IF NOT EXISTS User (
+    user_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    username text NOT NULL UNIQUE,
     password_hash INT NOT NULL,
     salt text NOT NULL
 );
+''',
 '''
-CREATE_VENUES = '''
-CREATE TABLE IF NOT EXISTS venues (
-    id INTEGER PRIMARY KEY,
-    name text NOT NULL,
+CREATE TABLE IF NOT EXISTS Venue (
+    venue_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    venue_name text NOT NULL,
     capacity INT NOT NULL,
     lat_coord REAL NOT NULL,
     long_coord REAL NOT NULL
 );
+''',
 '''
-CREATE_ARTISTUSERS = '''
-CREATE TABLE IF NOT EXISTS artistUsers (
+CREATE TABLE IF NOT EXISTS ArtistUser (
     artist_id INT NOT NULL,
     user_id INT NOT NULL,
-    FOREIGN KEY (artist_id) REFERENCES artists (id) ON DELETE CASCADE ON UPDATE CASCADE,
-    FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE ON UPDATE CASCADE
+    FOREIGN KEY (artist_id) REFERENCES Artist (artist_id) ON DELETE CASCADE ON UPDATE CASCADE,
+    FOREIGN KEY (user_id) REFERENCES User (user_id) ON DELETE CASCADE ON UPDATE CASCADE
 );
+''',
 '''
-CREATE_VENUEUSERS = '''
-CREATE TABLE IF NOT EXISTS venueUsers (
+CREATE TABLE IF NOT EXISTS VenueUser (
     venue_id INT NOT NULL,
     user_id INT NOT NULL,
-    FOREIGN KEY (venue_id) REFERENCES venues (id) ON DELETE CASCADE ON UPDATE CASCADE,
-    FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE ON UPDATE CASCADE
+    FOREIGN KEY (venue_id) REFERENCES Venue (venue_id) ON DELETE CASCADE ON UPDATE CASCADE,
+    FOREIGN KEY (user_id) REFERENCES User (user_id) ON DELETE CASCADE ON UPDATE CASCADE
 );
+''',
 '''
-CREATE_EVENTS = '''
-CREATE TABLE IF NOT EXISTS events (
-    id INTEGER PRIMARY KEY,
+CREATE TABLE IF NOT EXISTS Event (
+    event_id INTEGER PRIMARY KEY AUTOINCREMENT,
     venue_id INT NOT NULL,
-    date text NOT NULL,
+    event_date text NOT NULL,
     door_time text NOT NULL,
-    FOREIGN KEY (venue_id) REFERENCES venues (id) ON DELETE CASCADE ON UPDATE CASCADE
+    FOREIGN KEY (venue_id) REFERENCES Venue (venue_id) ON DELETE CASCADE ON UPDATE CASCADE
 );
+''',
 '''
-CREATE_EVENTARTISTS = '''
-CREATE TABLE IF NOT EXISTS eventArtists (
+CREATE TABLE IF NOT EXISTS EventArtist (
     artist_id INT NOT NULL,
     event_id INT NOT NULL,
-    FOREIGN KEY (artist_id) REFERENCES artists (id) ON DELETE CASCADE ON UPDATE CASCADE
-    FOREIGN KEY (event_id) REFERENCES events (id) ON DELETE CASCADE ON UPDATE CASCADE
+    FOREIGN KEY (artist_id) REFERENCES Artist (artist_id) ON DELETE CASCADE ON UPDATE CASCADE
+    FOREIGN KEY (event_id) REFERENCES Event (event_id) ON DELETE CASCADE ON UPDATE CASCADE
 );
-'''
+''']
 
-def load_database(): #Creates the database and tables if it does not already exist
-    with sqlite3.connect(DB_PATH) as conn:
-        print("Opened database succesfully")
-        cursor = conn.cursor()
+class DatabaseManager:
 
-        #Create all tables
-        cursor.execute(CREATE_ARTISTS)
-        cursor.execute(CREATE_USERS)
-        cursor.execute(CREATE_VENUES)
-        cursor.execute(CREATE_ARTISTUSERS)
-        cursor.execute(CREATE_VENUEUSERS)
-        cursor.execute(CREATE_EVENTS)
-        cursor.execute(CREATE_EVENTARTISTS)
+    def __init__(self, db_path=DB_PATH):
+        self._db_path = Path(db_path)
+        self._connection = sqlite3.connect(self._db_path)
 
-        conn.commit()
+        #Queries return as dict instead of tuple
+        self._connection.row_factory = sqlite3.Row
 
-    print("Database successfully loaded")
+        #Enable foreign keys and REFERENCES
+        self._connection.execute("PRAGMA foreign_keys = ON")
+        self._in_transaction = False
 
-#Executes any SQL query passed in, with error handling
-def execute_query(query:str):
-    try:
-        with sqlite3.connect(DB_PATH) as conn:
-            cursor = conn.cursor()
-            execute = cursor.execute(query)
-            return execute
-    except Exception as e:
-        raise e
+    def load_database(self): #Creates db and tables that do not already exist
+        for table in SQL_SCHEMA:
+            self._connection.execute(table)
 
-#Write a new record to a table in the database
-def write_record(table:str, **data:str): #Uses **kwargs to take in all the data needed for the record with column names and values
-    #Splits the data into columns and values, formating each one as a tuple
-    columns = str(tuple(data.keys()))
-    values = str(tuple(data.values()))
-    execute_query(f'''
-            INSERT INTO {table}{columns}
-            VALUES{values};
-            ''')
+        self._connection.commit()
 
-#Removes a specific record or group of records based on an identifier using a WHERE statement
-def remove_record(table:str, id_name:str, id_value):
-    execute_query(f'''
-            DELETE FROM {table}
-            WHERE {id_name} = "{id_value}";
-            ''')
+    def is_empty(self, table): #Returns true if a given table is empty
+        row = self.fetch_one("SELECT COUNT(*) AS n FROM ?", table)
+        return row["n"] == 0
 
-#Allows a specific value in a record to be ammended
-def edit_record(table:str, id_name:str, id_value, column_name:str, new_value):
-    execute_query(f'''
-            UPDATE {table}
-            SET {column_name} = {new_value}
-            WHERE {id_name} = {id_value};
-            ''')
+    def reset(self): #Resets whole db by dropping every table and recreating it
+        #Finds every table name
+        tables = self.fetch_all("""
+        SELECT name FROM sqlite_master
+        WHERE type = 'table' AND name NOT LIKE 'sqlite_%'
+        """)
 
-#Reads and existing record and returns
-def read_record(table:str, id_name:str, id_value):
-    result = list(execute_query(f'''
-            SELECT *
-            FROM {table}
-            WHERE {id_name} = "{id_value}";
-            '''))
+        self._connection.execute("PRAGMA foreign_keys = OFF")
+        for row in tables:
+            self._connection.execute("DROP TABLE IF EXISTS ?", row["name"])
 
-    return result
+        self._connection.commit()
+        self._connection.execute("PRAGMA foreign_keys = ON")
+        self.load_database()
+
+    def fetch_all(self, sql, *params): #Returns list of Row objects
+        return self._connection.execute(sql, params).fetchall()
+
+    def fetch_one(self, sql, *params): #Returns the first row
+        return self._connection.execute(sql, params).fetchone()
+
+    def execute(self, sql, *params): #For update queries, returns lastrowid (the row id of the last inserted row)
+        cursor = self._connection.execute(sql, params)
+        if not self._in_transaction:
+            self._connection.commit()
+        return cursor.lastrowid
+
+    @contextmanager
+    def transaction(self): #Groups statements into one atomic transaction
+        #In the case of an error, all updates are rolled back so no half-updates left
+
+        self._in_transaction = True
+        try:
+            yield self
+            self._connection.commit()
+        except Exception:
+            self._connection.rollback()
+            raise
+        finally:
+            self._in_transaction = False
+
+    def close(self):
+        self._connection.close()
+
+    

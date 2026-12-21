@@ -28,7 +28,7 @@ class User:
         return self.__loggedin
 
 #Algorithm I made to demonstrate a couple different techniques used in hashing algorithms, used for passwords in this project, NOT SECURE FOR REAL USES
-def myhash(plaintext, salt_size = 16, repeats = 1000, salt = None) -> (int):
+def myhash(plaintext, salt_size = 16, repeats = 1000, salt = None) -> tuple[int, str]:
     if salt == None:
         salt = ''.join(secrets.choice(string.ascii_letters + string.digits) for _ in range(salt_size)) #Generates a salt containing ascii letters and digits as a string
 
