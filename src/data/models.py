@@ -6,7 +6,6 @@ from datetime import date, time
 
 class Artist(ABC):
     #Abstract Base Class for two different types of artists, bands and solo artists
-
     def __init__(self, artist_id, artist_name):
         #Protected properties
         self._artist_id = artist_id
