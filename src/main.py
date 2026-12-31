@@ -1,9 +1,9 @@
-from data import database
+from data.database import DatabaseManager
 import user, venue, artist
 
 def main():
     pass
 
 if __name__ == "__main__":
-    database.load_database()
+    DatabaseManager.load_database()
     main()

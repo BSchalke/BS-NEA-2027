@@ -12,7 +12,7 @@ SQL_SCHEMA = [
 CREATE TABLE IF NOT EXISTS Artist (
     artist_id INTEGER PRIMARY KEY AUTOINCREMENT, 
     artist_name text NOT NULL, 
-    no_members INT NOT NULL
+    no_members INT NOT NULL CHECK (no_members >= 1)
 );
 ''',
 '''

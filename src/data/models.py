@@ -58,6 +58,9 @@ class Venue:
 
     users: list = field(default_factory=list)
 
+    def add_user(self, user):
+        self.users.append(user)
+
 
 @dataclass
 class User:
@@ -78,4 +81,10 @@ class Event:
 
     def add_artist(self, artist):
         self.artists.append(artist)
+
+    def remove_artist(self, artist):
+        try:
+            self.artists.remove(artist)
+        except:
+            raise "Artist not in event"
 
